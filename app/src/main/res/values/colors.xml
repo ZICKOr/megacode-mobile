@@ -1,0 +1,7 @@
+<resources>
+    <color name="mc_bg">#0B1220</color>
+    <color name="mc_surface">#121B2E</color>
+    <color name="mc_primary">#7CDA7A</color>
+    <color name="mc_accent">#7DD3FC</color>
+    <color name="mc_text">#E6EDF7</color>
+</resources>

@@ -14,8 +14,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class UiState(
-    val baseUrl: String = "http://127.0.0.1:19750",
+    val baseUrl: String = "http://192.168.1.20:19750",
     val password: String = "",
+    val qrPayload: String = "",
     val directory: String = "",
     val connected: Boolean = false,
     val info: InfoResponse? = null,
@@ -34,13 +35,21 @@ class AppViewModel : ViewModel() {
 
     fun onBaseUrl(v: String) = _state.update { it.copy(baseUrl = v) }
     fun onPassword(v: String) = _state.update { it.copy(password = v) }
+    fun onQrPayload(v: String) = _state.update { it.copy(qrPayload = v) }
     fun onDirectory(v: String) = _state.update { it.copy(directory = v) }
     fun onPrompt(v: String) = _state.update { it.copy(prompt = v) }
 
-    fun applyQrPayload(raw: String) {
-        val payload = parseConnectQrPayload(raw) ?: return
-        val url = payload.urls.firstOrNull() ?: return
-        _state.update { it.copy(baseUrl = url, password = payload.password) }
+    fun applyQrPayload() {
+        val raw = _state.value.qrPayload
+        val payload = parseConnectQrPayload(raw) ?: run {
+            _state.update { it.copy(status = "QR JSON not recognized") }
+            return
+        }
+        val url = payload.urls.firstOrNull() ?: run {
+            _state.update { it.copy(status = "QR JSON has no URL") }
+            return
+        }
+        _state.update { it.copy(baseUrl = url, password = payload.password, status = "QR payload applied") }
     }
 
     fun connect() {
@@ -48,7 +57,7 @@ class AppViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching {
                 _state.update { it.copy(status = "Connecting...") }
-                val info = repo.connect(HostProfile("default", s.baseUrl, s.password))
+                val info = repo.connect(HostProfile("default", s.baseUrl.trim(), s.password))
                 val sessions = repo.sessions()
                 _state.update {
                     it.copy(
@@ -59,8 +68,8 @@ class AppViewModel : ViewModel() {
                     )
                 }
                 repo.startEvents(
-                    onEvent = { evt -> _state.update { it.copy(lastEvent = evt.take(500)) }; refreshSelectedMessages() },
-                    onFailure = { err -> _state.update { it.copy(status = "SSE error: ${err.message}") } }
+                    onEvent = { evt -> _state.update { it.copy(lastEvent = evt.take(800)) }; refreshSelectedMessages() },
+                    onFailure = { err -> _state.update { it.copy(status = "Live updates paused: ${err.message}") } }
                 )
             }.onFailure { err ->
                 _state.update { it.copy(connected = false, status = "Connect failed: ${err.message}") }
@@ -70,13 +79,13 @@ class AppViewModel : ViewModel() {
 
     fun disconnect() {
         repo.disconnect()
-        _state.update { UiState(baseUrl = it.baseUrl, password = it.password, directory = it.directory, status = "Disconnected") }
+        _state.update { UiState(baseUrl = it.baseUrl, password = it.password, directory = it.directory, qrPayload = it.qrPayload, status = "Disconnected") }
     }
 
     fun refreshSessions() {
         viewModelScope.launch {
             runCatching { repo.sessions() }
-                .onSuccess { sessions -> _state.update { it.copy(sessions = sessions) } }
+                .onSuccess { sessions -> _state.update { it.copy(sessions = sessions, status = "Sessions updated") } }
                 .onFailure { err -> _state.update { it.copy(status = "Load sessions failed: ${err.message}") } }
         }
     }
@@ -86,7 +95,7 @@ class AppViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching { repo.createSession(dir, "Mobile session") }
                 .onSuccess { session ->
-                    _state.update { it.copy(selectedSessionId = session.id) }
+                    _state.update { it.copy(selectedSessionId = session.id, status = "Session created") }
                     refreshSessions(); refreshSelectedMessages()
                 }
                 .onFailure { err -> _state.update { it.copy(status = "Create session failed: ${err.message}") } }
@@ -94,7 +103,7 @@ class AppViewModel : ViewModel() {
     }
 
     fun selectSession(id: String) {
-        _state.update { it.copy(selectedSessionId = id) }
+        _state.update { it.copy(selectedSessionId = id, status = "Session selected") }
         refreshSelectedMessages()
     }
 
@@ -104,7 +113,7 @@ class AppViewModel : ViewModel() {
         val text = s.prompt.trim()
         if (text.isEmpty()) return
         viewModelScope.launch {
-            _state.update { it.copy(prompt = "", status = "Sending...") }
+            _state.update { it.copy(prompt = "", status = "Sending prompt...") }
             runCatching { repo.sendPrompt(sessionId, text) }
                 .onSuccess { _state.update { it.copy(status = "Prompt sent") }; refreshSelectedMessages() }
                 .onFailure { err -> _state.update { it.copy(status = "Prompt failed: ${err.message}") } }
