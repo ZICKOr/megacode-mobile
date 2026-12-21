@@ -2,6 +2,7 @@ package ai.megacode.mobile
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -43,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import ai.megacode.mobile.data.MessageRecord
 import ai.megacode.mobile.ui.AppViewModel
 import ai.megacode.mobile.ui.MegaCodeTheme
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -63,6 +66,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MegaCodeApp(vm: AppViewModel) {
     val state by vm.state.collectAsState()
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) vm.applyQrRaw(contents)
+    }
 
     Scaffold(
         topBar = {
@@ -93,7 +100,17 @@ fun MegaCodeApp(vm: AppViewModel) {
                     OutlinedTextField(state.password, vm::onPassword, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(state.qrPayload, vm::onQrPayload, label = { Text("Paste QR JSON (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            scanLauncher.launch(ScanOptions().apply {
+                                setPrompt("Scan MegaCode bridge QR")
+                                setBeepEnabled(true)
+                                setOrientationLocked(false)
+                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            })
+                        }) { Text("Scan QR") }
                         OutlinedButton(onClick = vm::applyQrPayload) { Text("Use QR JSON") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!state.connected) Button(onClick = vm::connect) { Text("Connect") }
                         else OutlinedButton(onClick = vm::disconnect) { Text("Disconnect") }
                     }

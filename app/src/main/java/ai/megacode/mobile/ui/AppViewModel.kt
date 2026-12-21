@@ -40,16 +40,19 @@ class AppViewModel : ViewModel() {
     fun onPrompt(v: String) = _state.update { it.copy(prompt = v) }
 
     fun applyQrPayload() {
-        val raw = _state.value.qrPayload
+        applyQrRaw(_state.value.qrPayload)
+    }
+
+    fun applyQrRaw(raw: String) {
         val payload = parseConnectQrPayload(raw) ?: run {
-            _state.update { it.copy(status = "QR JSON not recognized") }
+            _state.update { it.copy(status = "QR content not recognized. Expected JSON with urls/password.") }
             return
         }
         val url = payload.urls.firstOrNull() ?: run {
             _state.update { it.copy(status = "QR JSON has no URL") }
             return
         }
-        _state.update { it.copy(baseUrl = url, password = payload.password, status = "QR payload applied") }
+        _state.update { it.copy(baseUrl = url, password = payload.password, qrPayload = raw, status = "QR scanned/applied") }
     }
 
     fun connect() {
